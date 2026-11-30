@@ -1,0 +1,16 @@
+# 数据集（体积过大，按需用 main.py --no-download 前自行下载到 data/）
+data/
+
+# Python 缓存
+__pycache__/
+*.pyc
+*.pyo
+
+# 模型权重（可由训练重新生成，不纳入版本库）
+*.pt
+*.pth
+*.ckpt
+
+# 冒烟/试点验证产物（仅用于快速验证，不属于正式结果）
+artifacts/smoke/
+artifacts/pilot/

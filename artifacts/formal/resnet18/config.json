@@ -1,0 +1,29 @@
+{
+  "seed": 42,
+  "val_size": 5000,
+  "batch_size": 128,
+  "epochs": 12,
+  "learning_rate": 0.001,
+  "min_learning_rate": 1e-06,
+  "weight_decay": 0.0005,
+  "label_smoothing": 0.0,
+  "dropout": 0.3,
+  "early_stopping_patience": 3,
+  "early_stopping_min_delta": 0.0001,
+  "grad_clip": 1.0,
+  "image_size": 32,
+  "use_imagenet_stats": false,
+  "pretrained": false,
+  "train_limit": null,
+  "val_limit": null,
+  "test_limit": null,
+  "model_name": "resnet18",
+  "augmentation": "basic",
+  "description": "基础宽度 32 的轻量 CIFAR-ResNet18 架构",
+  "name": "resnet18",
+  "mode": "formal",
+  "model_parameters": {
+    "total": 2797610,
+    "trainable": 2797610
+  }
+}

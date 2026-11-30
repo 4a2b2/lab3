@@ -1,0 +1,32 @@
+{
+  "seed": 42,
+  "val_size": 5000,
+  "batch_size": 128,
+  "epochs": 10,
+  "learning_rate": 0.001,
+  "min_learning_rate": 1e-06,
+  "weight_decay": 0.0005,
+  "label_smoothing": 0.0,
+  "dropout": 0.3,
+  "early_stopping_patience": 3,
+  "early_stopping_min_delta": 0.0001,
+  "grad_clip": 1.0,
+  "image_size": 64,
+  "use_imagenet_stats": true,
+  "pretrained": true,
+  "train_limit": null,
+  "val_limit": null,
+  "test_limit": null,
+  "model_name": "mobilenet_v3_small",
+  "augmentation": "basic",
+  "backbone_lr_factor": 0.1,
+  "head_epochs": 1,
+  "unfreeze_tail": 4,
+  "description": "ImageNet 预训练 MobileNetV3-Small 分阶段微调",
+  "name": "mobilenet_pretrained",
+  "mode": "formal",
+  "model_parameters": {
+    "total": 1528106,
+    "trainable": 601098
+  }
+}

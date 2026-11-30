@@ -1,0 +1,9 @@
+{
+  "best_epoch": 12,
+  "best_val_loss": 0.8534254134178162,
+  "best_val_accuracy": 0.6924,
+  "epochs_ran": 12,
+  "training_seconds": 1126.2563740999904,
+  "early_stopped": false,
+  "best_checkpoint": "artifacts\\formal\\cnn_no_aug\\best.pt"
+}

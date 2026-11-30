@@ -1,0 +1,9 @@
+{
+  "best_epoch": 10,
+  "best_val_loss": 0.711912064743042,
+  "best_val_accuracy": 0.7542,
+  "epochs_ran": 10,
+  "training_seconds": 2033.9450690000012,
+  "early_stopped": false,
+  "best_checkpoint": "artifacts\\formal\\mobilenet_pretrained\\best.pt"
+}
