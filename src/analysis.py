@@ -172,7 +172,8 @@ def save_error_gallery(
         axis.axis("off")
     for axis, position in zip(axes.ravel(), selected):
         image, _ = dataset[position]
-        axis.imshow(denormalize(image, mean, std))
+        # CIFAR-10 原图为 32×32，使用最近邻插值保持像素边界清晰
+        axis.imshow(denormalize(image, mean, std), interpolation="nearest")
         axis.set_title(
             f"#{position} 真实: {class_names[targets[position]]}\n"
             f"预测: {class_names[predictions[position]]} ({confidence[position]:.1%})",
@@ -246,7 +247,7 @@ def save_gradcam_comparison(
     for row, position in enumerate(positions):
         image, target = dataset[position]
         original = denormalize(image, mean, std)
-        axes[row, 0].imshow(original)
+        axes[row, 0].imshow(original, interpolation="nearest")
         axes[row, 0].set_title(f"原图 #{position}\n真实: {class_names[target]}", fontsize=10)
         for column, (name, model, target_layer) in enumerate(models, start=1):
             cam_generator = GradCAM(model, target_layer)
@@ -254,7 +255,7 @@ def save_gradcam_comparison(
                 cam, predicted = cam_generator.generate(image.unsqueeze(0).to(device))
             finally:
                 cam_generator.close()
-            axes[row, column].imshow(_overlay_cam(original, cam))
+            axes[row, column].imshow(_overlay_cam(original, cam), interpolation="nearest")
             axes[row, column].set_title(
                 f"{name}\n关注类别: {class_names[predicted]}", fontsize=10
             )
@@ -295,7 +296,7 @@ def save_feature_maps(model, layers, image, output_path, device, max_channels=8)
         for column in range(max_channels):
             axis = axes[row, column]
             channel = feature[min(column, feature.shape[0] - 1)].numpy()
-            axis.imshow(channel, cmap="viridis")
+            axis.imshow(channel, cmap="viridis", interpolation="nearest")
             axis.axis("off")
             if column == 0:
                 axis.set_title(f"Stage {row + 1}\n通道 0", fontsize=9)
@@ -316,11 +317,121 @@ def save_augmentation_examples(image_array, transforms_with_names, mean, std, ou
     for row, (name, transform) in enumerate(transforms_with_names):
         for column in range(repeats):
             tensor = transform(image)
-            axes[row, column].imshow(denormalize(tensor, mean, std))
+            axes[row, column].imshow(denormalize(tensor, mean, std), interpolation="nearest")
             axes[row, column].axis("off")
             if column == 0:
                 axes[row, column].set_title(name, loc="left", fontsize=11)
     fig.suptitle("不同数据增强策略示例（同一原图的随机结果）", fontsize=15)
+    fig.tight_layout()
+    fig.savefig(_parent(output_path), dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+
+def _calibration_bins(targets, probabilities, bins=15):
+    """按最大置信度分箱，返回每箱的平均置信度、实际准确率与样本占比。"""
+    confidence = probabilities.max(axis=1)
+    correct = (probabilities.argmax(axis=1) == targets).astype(float)
+    edges = np.linspace(0.0, 1.0, bins + 1)
+    mean_confidence, accuracy, share = [], [], []
+    for low, high in zip(edges[:-1], edges[1:]):
+        mask = (confidence > low) & (confidence <= high)
+        if not mask.any():
+            continue
+        mean_confidence.append(confidence[mask].mean())
+        accuracy.append(correct[mask].mean())
+        share.append(mask.mean())
+    return np.asarray(mean_confidence), np.asarray(accuracy), np.asarray(share)
+
+
+def save_calibration_diagram(
+    targets,
+    probabilities_before,
+    probabilities_after,
+    ece_before,
+    ece_after,
+    temperature,
+    output_path,
+    bins=15,
+):
+    """绘制可靠性曲线（标定前后）与正确/错误样本的置信度分布。"""
+    configure_plot_style()
+    targets = np.asarray(targets)
+    probabilities_before = np.asarray(probabilities_before)
+    probabilities_after = np.asarray(probabilities_after)
+
+    fig, axes = plt.subplots(1, 2, figsize=(13, 5.2))
+    axes[0].plot([0, 1], [0, 1], "--", color="gray", label="理想校准")
+    for probabilities, label, color in (
+        (probabilities_before, f"标定前 ECE={ece_before:.2%}", "#2b6cb0"),
+        (probabilities_after, f"标定后 ECE={ece_after:.2%}", "#2f855a"),
+    ):
+        mean_confidence, accuracy, _ = _calibration_bins(targets, probabilities, bins)
+        axes[0].plot(mean_confidence, accuracy, "o-", color=color, label=label, markersize=5)
+    axes[0].set(
+        title=f"可靠性曲线（温度 T={temperature:.2f}）",
+        xlabel="平均置信度",
+        ylabel="实际准确率",
+        xlim=(0, 1),
+        ylim=(0, 1),
+    )
+    axes[0].legend(loc="upper left")
+
+    confidence = probabilities_before.max(axis=1)
+    correct = probabilities_before.argmax(axis=1) == targets
+    axes[1].hist(
+        confidence[correct], bins=25, range=(0, 1), alpha=0.65, label="预测正确", color="#2b6cb0"
+    )
+    axes[1].hist(
+        confidence[~correct], bins=25, range=(0, 1), alpha=0.65, label="预测错误", color="#c53030"
+    )
+    axes[1].set(title="预测置信度分布", xlabel="最大类别概率", ylabel="样本数")
+    axes[1].legend(loc="upper left")
+
+    fig.tight_layout()
+    fig.savefig(_parent(output_path), dpi=180, bbox_inches="tight")
+    plt.close(fig)
+
+
+def save_feature_tsne(features, targets, predictions, class_names, output_path, seed=42):
+    """用 t-SNE 将全局池化特征降到二维，观察类别簇与误分类样本的位置。"""
+    from sklearn.manifold import TSNE
+
+    configure_plot_style()
+    kwargs = dict(
+        n_components=2,
+        perplexity=30,
+        init="pca",
+        random_state=seed,
+    )
+    try:
+        embedding = TSNE(learning_rate="auto", **kwargs).fit_transform(np.asarray(features))
+    except (TypeError, ValueError):
+        embedding = TSNE(**kwargs).fit_transform(np.asarray(features))
+    fig, ax = plt.subplots(figsize=(10, 8))
+    cmap = plt.get_cmap("tab10")
+    for label, name in enumerate(class_names):
+        mask = targets == label
+        ax.scatter(
+            embedding[mask, 0],
+            embedding[mask, 1],
+            s=8,
+            color=cmap(label),
+            alpha=0.55,
+            label=name,
+            linewidths=0,
+        )
+    wrong = targets != predictions
+    ax.scatter(
+        embedding[wrong, 0],
+        embedding[wrong, 1],
+        s=22,
+        facecolors="none",
+        edgecolors="#c53030",
+        linewidths=0.7,
+        label="误分类",
+    )
+    ax.set(title="ResNet18 微调模型测试集特征的 t-SNE 可视化", xlabel="维度 1", ylabel="维度 2")
+    ax.legend(loc="best", fontsize=8, markerscale=2, ncol=2)
     fig.tight_layout()
     fig.savefig(_parent(output_path), dpi=180, bbox_inches="tight")
     plt.close(fig)

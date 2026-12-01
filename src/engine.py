@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 import torchvision
 from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 from torch import nn
@@ -396,6 +397,103 @@ def evaluate_tta(model, loader, device):
         "predictions": np.asarray(all_predictions, dtype=np.int64),
         "probabilities": np.concatenate(all_probabilities, axis=0),
     }
+
+
+@torch.no_grad()
+def evaluate_tta_multiview(model, loader, device):
+    """多视图 TTA：原图、水平翻转与两个平移视图的概率平均。"""
+    model.eval()
+    all_targets, all_predictions = [], []
+    for images, targets in loader:
+        images = images.to(device)
+        size = images.shape[-1]
+        pad = max(2, size // 8)
+        shifted = F.pad(images, (pad, pad, pad, pad), mode="reflect")
+        views = [
+            images,
+            torch.flip(images, dims=[3]),
+            shifted[:, :, 1 : 1 + size, 1 : 1 + size],
+            shifted[:, :, pad - 1 : pad - 1 + size, pad - 1 : pad - 1 + size],
+        ]
+        probabilities = sum(torch.softmax(model(view), dim=1) for view in views) / len(views)
+        all_targets.extend(targets.cpu().numpy())
+        all_predictions.extend(probabilities.argmax(dim=1).cpu().numpy())
+    return {
+        "targets": np.asarray(all_targets, dtype=np.int64),
+        "predictions": np.asarray(all_predictions, dtype=np.int64),
+    }
+
+
+@torch.no_grad()
+def extract_logits(model, loader, device):
+    """收集整个数据集的 logits 与真实标签，供温度标定等后处理使用。"""
+    model.eval()
+    logits_list, target_list = [], []
+    for images, targets in loader:
+        logits_list.append(model(images.to(device)).detach().cpu())
+        target_list.append(targets)
+    return torch.cat(logits_list).numpy(), torch.cat(target_list).numpy()
+
+
+def expected_calibration_error(targets, probabilities, bins=15):
+    """按最大置信度分箱计算期望校准误差（ECE）。"""
+    targets = np.asarray(targets)
+    probabilities = np.asarray(probabilities)
+    confidence = probabilities.max(axis=1)
+    predictions = probabilities.argmax(axis=1)
+    correct = (predictions == targets).astype(np.float64)
+    edges = np.linspace(0.0, 1.0, bins + 1)
+    ece = 0.0
+    for low, high in zip(edges[:-1], edges[1:]):
+        mask = (confidence > low) & (confidence <= high)
+        if not mask.any():
+            continue
+        ece += mask.mean() * abs(correct[mask].mean() - confidence[mask].mean())
+    return float(ece)
+
+
+def fit_temperature(logits, targets, candidates=None):
+    """在验证集上网格搜索温度 T，使负对数似然最小。"""
+    logits = torch.as_tensor(logits, dtype=torch.float32)
+    targets = torch.as_tensor(targets, dtype=torch.long)
+    if candidates is None:
+        candidates = np.arange(0.5, 3.01, 0.01)
+    best_temperature, best_loss = 1.0, float("inf")
+    for temperature in candidates:
+        loss = F.cross_entropy(logits / float(temperature), targets).item()
+        if loss < best_loss:
+            best_loss, best_temperature = loss, float(temperature)
+    return best_temperature, best_loss
+
+
+@torch.no_grad()
+def extract_features(model, loader, device):
+    """提取全局池化后的特征向量，用于 t-SNE 特征空间可视化。"""
+    model.eval()
+    captured = []
+
+    def hook(_module, _inputs, output):
+        captured.append(output.flatten(1).detach().cpu())
+
+    target_layer = getattr(model, "global_pool", None)
+    if target_layer is None:
+        raise AttributeError("当前模型没有 global_pool 层，无法提取特征向量。")
+    handle = target_layer.register_forward_hook(hook)
+    features, targets, predictions = [], [], []
+    try:
+        for images, labels in loader:
+            captured.clear()
+            logits = model(images.to(device))
+            features.append(captured[-1])
+            targets.append(labels)
+            predictions.append(logits.argmax(dim=1).cpu())
+    finally:
+        handle.remove()
+    return (
+        torch.cat(features).numpy(),
+        torch.cat(targets).numpy(),
+        torch.cat(predictions).numpy(),
+    )
 
 
 def compute_classification_metrics(targets, predictions):

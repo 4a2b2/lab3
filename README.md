@@ -60,7 +60,7 @@ curl.exe -L "https://dataset.bj.bcebos.com/cifar/cifar-10-python.tar.gz" -o "dat
 
 ## 4. 快速验证
 
-运行 7 项核心测试：
+运行 10 项核心测试：
 
 ```powershell
 python -m unittest discover -s tests -v
@@ -88,7 +88,7 @@ python main.py train --experiment cnn_se --mode pilot --threads 8
 python main.py all --mode formal --threads 8 --no-download
 ```
 
-省略 `--no-download` 时会在数据不存在的情况下自动下载。有 CUDA 的环境默认自动使用 GPU，也可显式传入 `--device cuda`。
+省略 `--no-download` 时会在数据不存在的情况下自动下载。有 CUDA 的环境默认自动使用 GPU，也可显式传入 `--device cuda`。完整流程在训练、汇总与可视化之后，还会对最终模型执行 `analyze`（温度标定、四视图 TTA、t-SNE 特征空间）。
 
 ### 5.2 单独运行某个实验
 
@@ -128,9 +128,10 @@ python main.py train --experiment cnn_se --mode formal --resume --threads 8 --no
 python main.py evaluate --experiment all --mode formal --threads 8 --no-download
 python main.py summarize --mode formal
 python main.py visualize --mode formal --threads 8 --no-download
+python main.py analyze --experiment resnet18_ft --mode formal --threads 8 --no-download
 ```
 
-`evaluate` 不更新参数，会重新计算测试指标和预测文件；每个实验除标准测试外还会自动计算**测试时增强（TTA）**指标：对原图与水平翻转图的预测概率取平均。TTA 只用于测试阶段，不参与模型选择，因此不改变“按验证集选模”的原则。`summarize` 读取各实验真实 `metrics.json`；`visualize` 对比基础 CNN 与 SE-CNN 的 Grad-CAM，并生成特征图和增强示例。
+`evaluate` 不更新参数，会重新计算测试指标和预测文件；每个实验除标准测试外还会自动计算**测试时增强（TTA）**指标：对原图与水平翻转图的预测概率取平均。TTA 只用于测试阶段，不参与模型选择，因此不改变“按验证集选模”的原则。`summarize` 读取各实验真实 `metrics.json`；`visualize` 对比基础 CNN 与 SE-CNN 的 Grad-CAM，并生成特征图和增强示例。`analyze` 只做推理期分析：在验证集上拟合温度标定并报告 ECE、计算四视图 TTA 准确率、用 t-SNE 可视化测试集特征空间，结果写入 `interpretability/advanced_analysis.json`。
 
 ## 6. 训练设置
 
@@ -160,7 +161,7 @@ python main.py visualize --mode formal --threads 8 --no-download
 | `evaluation_confusion_matrix*.png` | 原始及归一化混淆矩阵 |
 | `misclassified_*.png` | 高置信度错误和典型混淆对图库 |
 
-跨实验汇总位于 `artifacts/formal/comparison.csv`、`summary.json` 和 `model_comparison.png`。增强示例、Grad-CAM 与特征图位于 `artifacts/formal/augmentation_examples.png` 和 `artifacts/formal/interpretability/`。
+跨实验汇总位于 `artifacts/formal/comparison.csv`、`summary.json` 和 `model_comparison.png`。增强示例、Grad-CAM 与特征图位于 `artifacts/formal/augmentation_examples.png` 和 `artifacts/formal/interpretability/`；`analyze` 额外生成 `calibration.png`（可靠性曲线与置信度分布）、`feature_tsne.png`（测试集特征 t-SNE）与 `advanced_analysis.json`（温度、ECE、两/四视图 TTA 准确率）。
 
 ## 8. 常见问题
 

@@ -1,0 +1,14 @@
+{
+  "experiment": "resnet18_ft",
+  "temperature": 1.3300000000000007,
+  "val_nll_after_temperature": 0.32553336024284363,
+  "val_ece_before": 0.033084588181972525,
+  "val_ece_after": 0.008279629307985335,
+  "test_ece_before": 0.03593084908127784,
+  "test_ece_after": 0.011779317346215245,
+  "test_accuracy_from_logits": 0.8834,
+  "tta_2view_accuracy": 0.8904,
+  "tta_4view_accuracy": 0.8912,
+  "tsne_samples": 4000,
+  "tsne_feature_dim": 256
+}

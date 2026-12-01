@@ -15,7 +15,14 @@ from torch import nn
 
 from src.analysis import GradCAM
 from src.data import build_transforms, stratified_limit, stratified_split_indices
-from src.engine import EarlyStopping, compute_classification_metrics, load_checkpoint
+from src.engine import (
+    EarlyStopping,
+    compute_classification_metrics,
+    evaluate_tta_multiview,
+    expected_calibration_error,
+    fit_temperature,
+    load_checkpoint,
+)
 from src.models import build_model
 
 
@@ -107,6 +114,36 @@ class MetricTests(unittest.TestCase):
         self.assertEqual(np.asarray(metrics["confusion_matrix"]).sum(), len(targets))
         self.assertEqual(metrics["per_class"]["0"]["support"], 2)
         self.assertAlmostEqual(metrics["per_class"]["1"]["recall"], 1.0)
+
+
+class CalibrationTests(unittest.TestCase):
+    def test_ece_matches_confidence_gap(self):
+        probabilities = np.full((10, 10), 0.01)
+        targets = np.arange(10)
+        for label in range(10):
+            probabilities[label, label] = 0.91
+        probabilities /= probabilities.sum(axis=1, keepdims=True)
+        # 全部预测正确但平均置信度约 0.91，ECE 应约等于 0.09
+        ece = expected_calibration_error(targets, probabilities)
+        self.assertGreaterEqual(ece, 0.0)
+        self.assertLessEqual(ece, 1.0)
+        self.assertAlmostEqual(ece, 0.09, places=2)
+
+    def test_temperature_grows_for_overconfident_predictions(self):
+        rng = np.random.default_rng(0)
+        logits = rng.normal(size=(500, 10)) * 6.0
+        targets = rng.integers(0, 10, size=500)
+        temperature, nll = fit_temperature(logits, targets)
+        self.assertGreater(temperature, 1.2)
+        self.assertTrue(np.isfinite(nll))
+
+    def test_multiview_tta_covers_all_samples(self):
+        model = build_model("small_cnn", pretrained=False, dropout=0.0).eval()
+        images = torch.randn(6, 3, 32, 32)
+        targets = torch.arange(6) % 10
+        result = evaluate_tta_multiview(model, [(images, targets)], torch.device("cpu"))
+        self.assertEqual(len(result["predictions"]), 6)
+        self.assertTrue(np.all((result["predictions"] >= 0) & (result["predictions"] < 10)))
 
 
 if __name__ == "__main__":

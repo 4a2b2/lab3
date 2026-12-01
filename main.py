@@ -17,8 +17,10 @@ from src.analysis import (
     plot_history,
     plot_confusion_matrices,
     save_augmentation_examples,
+    save_calibration_diagram,
     save_error_gallery,
     save_feature_maps,
+    save_feature_tsne,
     save_gradcam_comparison,
 )
 from src.data import CLASS_NAMES, build_transforms, create_dataloaders
@@ -26,6 +28,11 @@ from src.engine import (
     compute_classification_metrics,
     evaluate,
     evaluate_tta,
+    evaluate_tta_multiview,
+    expected_calibration_error,
+    extract_features,
+    extract_logits,
+    fit_temperature,
     load_checkpoint,
     resolve_device,
     save_json,
@@ -393,9 +400,95 @@ def visualize(args, device):
     print(f"可解释性与增强示例已保存到 {mode_dir}", flush=True)
 
 
+def analyze(args, device):
+    """温度标定、多视图 TTA 与特征空间可视化（仅推理，不参与选模）。"""
+    mode_dir = Path(args.output_root) / args.mode
+    name = "resnet18_ft" if args.experiment == "all" else args.experiment
+    output_dir = mode_dir / name
+    if not (output_dir / "best.pt").exists():
+        raise FileNotFoundError(f"缺少 {output_dir / 'best.pt'}，请先训练或评估该实验。")
+    with (output_dir / "config.json").open(encoding="utf-8") as file:
+        config = json.load(file)
+    loaders = make_data(config, args.data_dir, args.num_workers, not args.no_download)
+    model = build_model(config["model_name"], pretrained=False, dropout=config["dropout"])
+    load_checkpoint(model, output_dir / "best.pt", device)
+    model = model.to(device)
+    print(f"\n===== 高级分析: {name}（温度标定 / 多视图 TTA / t-SNE）=====", flush=True)
+
+    val_logits, val_targets = extract_logits(model, loaders.val_loader, device)
+    test_logits, test_targets = extract_logits(model, loaders.test_loader, device)
+    temperature, val_nll = fit_temperature(val_logits, val_targets)
+
+    def to_probabilities(logits, scale=1.0):
+        logits = torch.as_tensor(logits, dtype=torch.float32)
+        return torch.softmax(logits / scale, dim=1).numpy()
+
+    val_before = to_probabilities(val_logits)
+    val_after = to_probabilities(val_logits, temperature)
+    test_before = to_probabilities(test_logits)
+    test_after = to_probabilities(test_logits, temperature)
+
+    tta_two = evaluate_tta(model, loaders.test_loader, device)
+    tta_four = evaluate_tta_multiview(model, loaders.test_loader, device)
+    tta_two_accuracy = float((tta_two["targets"] == tta_two["predictions"]).mean())
+    tta_four_accuracy = float((tta_four["targets"] == tta_four["predictions"]).mean())
+
+    features, feature_targets, feature_predictions = extract_features(
+        model, loaders.test_loader, device
+    )
+    rng = np.random.default_rng(config["seed"])
+    selected = np.concatenate(
+        [
+            rng.choice(
+                np.flatnonzero(feature_targets == label),
+                min(400, int((feature_targets == label).sum())),
+                replace=False,
+            )
+            for label in range(10)
+        ]
+    )
+    interpret_dir = mode_dir / "interpretability"
+    save_feature_tsne(
+        features[selected],
+        feature_targets[selected],
+        feature_predictions[selected],
+        CLASS_NAMES,
+        interpret_dir / "feature_tsne.png",
+    )
+    save_calibration_diagram(
+        test_targets,
+        test_before,
+        test_after,
+        expected_calibration_error(test_targets, test_before),
+        expected_calibration_error(test_targets, test_after),
+        temperature,
+        interpret_dir / "calibration.png",
+    )
+
+    report = {
+        "experiment": name,
+        "temperature": temperature,
+        "val_nll_after_temperature": float(val_nll),
+        "val_ece_before": expected_calibration_error(val_targets, val_before),
+        "val_ece_after": expected_calibration_error(val_targets, val_after),
+        "test_ece_before": expected_calibration_error(test_targets, test_before),
+        "test_ece_after": expected_calibration_error(test_targets, test_after),
+        "test_accuracy_from_logits": float((test_before.argmax(axis=1) == test_targets).mean()),
+        "tta_2view_accuracy": tta_two_accuracy,
+        "tta_4view_accuracy": tta_four_accuracy,
+        "tsne_samples": int(len(selected)),
+        "tsne_feature_dim": int(features.shape[1]),
+    }
+    save_json(report, interpret_dir / "advanced_analysis.json")
+    print(json.dumps(report, ensure_ascii=False, indent=2), flush=True)
+    return report
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description="CIFAR-10 CNN 分类、对比实验与可解释性分析")
-    parser.add_argument("command", choices=["train", "evaluate", "visualize", "summarize", "all"])
+    parser.add_argument(
+        "command", choices=["train", "evaluate", "visualize", "analyze", "summarize", "all"]
+    )
     parser.add_argument("--experiment", default="all", choices=["all", *EXPERIMENTS])
     parser.add_argument("--mode", default="formal", choices=["smoke", "pilot", "formal"])
     parser.add_argument("--data-dir", default="data")
@@ -429,6 +522,8 @@ def main():
             summarize(args)
     elif args.command == "visualize":
         visualize(args, device)
+    elif args.command == "analyze":
+        analyze(args, device)
     elif args.command == "summarize":
         summarize(args)
     elif args.command == "all":
@@ -436,6 +531,8 @@ def main():
             train_experiment(name, args, device)
         summarize(args)
         visualize(args, device)
+        if args.experiment == "all":
+            analyze(args, device)
 
 
 if __name__ == "__main__":
