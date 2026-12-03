@@ -1,0 +1,9 @@
+{
+  "best_epoch": 8,
+  "best_val_loss": 0.7064144695281982,
+  "best_val_accuracy": 0.9172,
+  "epochs_ran": 8,
+  "training_seconds": 4094.501747000001,
+  "early_stopped": false,
+  "best_checkpoint": "artifacts\\formal\\resnet18_ft_v2\\best.pt"
+}

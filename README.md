@@ -14,10 +14,12 @@ lab3/
 │  └─ analysis.py             # 曲线、混淆矩阵、误差图库、Grad-CAM
 ├─ tests/test_core.py         # 不依赖数据下载的核心测试
 ├─ artifacts/
-│  ├─ smoke/                  # 小样本流程验证，不能作为正式性能
+│  ├─ smoke/                  # 小样本流程验证（运行后生成），不能作为正式性能
 │  └─ formal/                 # 完整 CIFAR-10 正式实验结果
-├─ data/                      # CIFAR-10 原始数据
-├─ report.md                  # 实验报告
+├─ data/                      # CIFAR-10 原始数据（不纳入版本库）
+├─ report.md                  # 实验报告源文件
+├─ 实验三报告_乔奕博_10242140474.pdf   # 报告 PDF（5 页）
+├─ 当代人工智能作业三.pdf       # 作业要求原文
 └─ requirements.txt
 ```
 
@@ -110,9 +112,11 @@ python main.py train --experiment resnet18_ft --mode formal --threads 8 --no-dow
 | `cnn_se_label_smoothing` | 标签平滑损失消融 |
 | `resnet18` | 不同 CNN 架构对比 |
 | `resnet18_ft` | 在 ResNet18 最佳权重上低学习率微调（配合 TTA） |
+| `resnet18_v2` | ResNet18 延长到 30 轮并加入标签平滑（性能最优的基线） |
+| `resnet18_ft_v2` | 在 `resnet18_v2` 最佳权重上低学习率微调，最终模型 |
 | `mobilenet_pretrained` | ImageNet 预训练模型分阶段微调 |
 
-从头训练的五组 SmallCNN/SE-SmallCNN 与 ResNet18 均默认最多 12 轮，MobileNet 微调最多 10 轮，构成同预算的架构对比；`resnet18_ft` 在 ResNet18 最佳权重基础上以 3e-4 学习率再微调 4 轮，用于演示低学习率微调与 TTA 的叠加收益。所有实验均以验证损失选择最佳权重并恢复该权重，同时配置了早停（SmallCNN patience 5，ResNet18 与迁移学习 patience 3，`resnet18_ft` 微调 patience 2）；若验证损失在预算内持续下降，则不会提前停止，这一点会在 `training_summary.json` 的 `early_stopped` 字段中如实记录。注意 `resnet18_ft` 依赖 `artifacts/formal/resnet18/best.pt`，需先完成 `resnet18` 训练。可以通过 `--epochs`、`--batch-size` 临时覆盖预算，覆盖值会写入该次实验的 `config.json`。
+从头训练的五组 SmallCNN/SE-SmallCNN 与 ResNet18 均默认最多 12 轮，MobileNet 微调最多 10 轮，构成同预算的架构对比；`resnet18_ft` 在 ResNet18 最佳权重基础上以 3e-4 学习率再微调 4 轮，用于演示低学习率微调与 TTA 的叠加收益。`resnet18_v2` 针对 12 轮预算下验证损失仍未收敛的问题，把训练延长到 30 轮并加入 `label_smoothing=0.1`；`resnet18_ft_v2` 在其最佳权重上以 3e-4 微调 8 轮，为最终模型。所有实验均以验证损失选择最佳权重并恢复该权重，同时配置了早停（SmallCNN patience 5，ResNet18 与迁移学习 patience 3，`resnet18_v2` patience 8，微调 patience 2–4）；若验证损失在预算内持续下降，则不会提前停止，这一点会在 `training_summary.json` 的 `early_stopped` 字段中如实记录。注意 `resnet18_ft` 依赖 `artifacts/formal/resnet18/best.pt`，`resnet18_ft_v2` 依赖 `artifacts/formal/resnet18_v2/best.pt`，需先完成对应训练。可以通过 `--epochs`、`--batch-size` 临时覆盖预算，覆盖值会写入该次实验的 `config.json`。
 
 ### 5.3 断点续训
 
@@ -128,7 +132,7 @@ python main.py train --experiment cnn_se --mode formal --resume --threads 8 --no
 python main.py evaluate --experiment all --mode formal --threads 8 --no-download
 python main.py summarize --mode formal
 python main.py visualize --mode formal --threads 8 --no-download
-python main.py analyze --experiment resnet18_ft --mode formal --threads 8 --no-download
+python main.py analyze --experiment resnet18_ft_v2 --mode formal --threads 8 --no-download
 ```
 
 `evaluate` 不更新参数，会重新计算测试指标和预测文件；每个实验除标准测试外还会自动计算**测试时增强（TTA）**指标：对原图与水平翻转图的预测概率取平均。TTA 只用于测试阶段，不参与模型选择，因此不改变“按验证集选模”的原则。`summarize` 读取各实验真实 `metrics.json`；`visualize` 对比基础 CNN 与 SE-CNN 的 Grad-CAM，并生成特征图和增强示例。`analyze` 只做推理期分析：在验证集上拟合温度标定并报告 ECE、计算四视图 TTA 准确率、用 t-SNE 可视化测试集特征空间，结果写入 `interpretability/advanced_analysis.json`。
@@ -141,7 +145,8 @@ python main.py analyze --experiment resnet18_ft --mode formal --threads 8 --no-d
 - MobileNetV3-Small：载入 ImageNet 权重，输入调整为 64×64；第 1 轮仅训练分类头，之后解冻末端 4 个特征模块，骨干学习率为分类头的 0.1 倍。
 - 优化器：AdamW；初始学习率 0.001；weight decay 为 0.0005；梯度范数裁剪为 1.0。
 - 调度器：CosineAnnealingLR，最小学习率 0.000001。
-- 正则化：BatchNorm、Dropout、权重衰减；标签平滑组使用 `label_smoothing=0.1`。
+- 训练预算：SmallCNN/SE 与基础 ResNet18 为 12 轮；`resnet18_v2` 延长到 30 轮；低学习率微调为 4/8 轮；MobileNet 迁移为 10 轮。
+- 正则化：BatchNorm、Dropout、权重衰减；标签平滑组与 `resnet18_v2`/`resnet18_ft_v2` 使用 `label_smoothing=0.1`。
 - 基础增强：32×32 随机裁剪（padding=4）和随机水平翻转。
 - 强增强：基础增强＋RandAugment（2 个操作、强度 9）＋RandomErasing（p=0.25）。
 

@@ -107,6 +107,26 @@ EXPERIMENTS = {
         "init_weights": "artifacts/formal/resnet18/best.pt",
         "description": "ResNet18 最佳权重的低学习率微调（配合测试时增强）",
     },
+    "resnet18_v2": {
+        "model_name": "resnet18",
+        "augmentation": "basic",
+        "epochs": 30,
+        "learning_rate": 1e-3,
+        "early_stopping_patience": 8,
+        "label_smoothing": 0.1,
+        "description": "ResNet18 v2：label_smoothing=0.1 + 30 epochs 充分训练",
+    },
+    "resnet18_ft_v2": {
+        "model_name": "resnet18",
+        "augmentation": "basic",
+        "epochs": 8,
+        "learning_rate": 3e-4,
+        "min_learning_rate": 1e-6,
+        "early_stopping_patience": 4,
+        "label_smoothing": 0.1,
+        "init_weights": "artifacts/formal/resnet18_v2/best.pt",
+        "description": "ResNet18 v2 最佳权重的低学习率微调 + label_smoothing",
+    },
     "mobilenet_pretrained": {
         "model_name": "mobilenet_v3_small",
         "augmentation": "basic",
@@ -403,7 +423,7 @@ def visualize(args, device):
 def analyze(args, device):
     """温度标定、多视图 TTA 与特征空间可视化（仅推理，不参与选模）。"""
     mode_dir = Path(args.output_root) / args.mode
-    name = "resnet18_ft" if args.experiment == "all" else args.experiment
+    name = "resnet18_ft_v2" if args.experiment == "all" else args.experiment
     output_dir = mode_dir / name
     if not (output_dir / "best.pt").exists():
         raise FileNotFoundError(f"缺少 {output_dir / 'best.pt'}，请先训练或评估该实验。")

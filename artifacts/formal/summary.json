@@ -91,6 +91,32 @@
     "macro_f1": 0.8831615032939825
   },
   {
+    "name": "resnet18_v2",
+    "description": "ResNet18 v2：label_smoothing=0.1 + 30 epochs 充分训练",
+    "best_epoch": 30,
+    "epochs_ran": 30,
+    "training_seconds": 28083.438998499987,
+    "seconds_per_epoch": 936.1146332833329,
+    "early_stopped": false,
+    "best_val_accuracy": 0.916,
+    "test_accuracy": 0.9108,
+    "tta_test_accuracy": 0.9178,
+    "macro_f1": 0.9106412748400938
+  },
+  {
+    "name": "resnet18_ft_v2",
+    "description": "ResNet18 v2 最佳权重的低学习率微调 + label_smoothing",
+    "best_epoch": 8,
+    "epochs_ran": 8,
+    "training_seconds": 4094.501747000001,
+    "seconds_per_epoch": 511.81271837500014,
+    "early_stopped": false,
+    "best_val_accuracy": 0.9172,
+    "test_accuracy": 0.9119,
+    "tta_test_accuracy": 0.9182,
+    "macro_f1": 0.9116645179616588
+  },
+  {
     "name": "mobilenet_pretrained",
     "description": "ImageNet 预训练 MobileNetV3-Small 分阶段微调",
     "best_epoch": 10,
